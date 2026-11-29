@@ -3,9 +3,11 @@
 // Variables d'environnement à poser sur Vercel (par Romain, jamais dans le code) :
 //   STRIPE_KEY              clé restreinte : Checkout Sessions (lecture/écriture), PaymentIntents (lecture), Charges (lecture),
 //                           Balance transactions (lecture), Transfers (écriture)
-//   STRIPE_WEBHOOK_SECRET   « Signing secret » du webhook (whsec_…)
+//   STRIPE_WEBHOOK_SECRET   (facultatif) « Signing secret » du webhook (whsec_…). Sans lui (choix du 29/11), l'événement est
+//                           relu chez Stripe avec STRIPE_KEY (droit Events en lecture) : rien de ce qui est reçu n'est cru tel quel.
 //   MALO_ACCOUNT            compte Stripe connecté de Malo (acct_…)
-//   SENDCLOUD_ROMAIN_KEY / SENDCLOUD_ROMAIN_SECRET / SENDCLOUD_ROMAIN_INTEGRATION   clés API Sendcloud de Romain + id de l'intégration
+//   SENDCLOUD_ROMAIN_KEY / SENDCLOUD_ROMAIN_SECRET / SENDCLOUD_ROMAIN_INTEGRATION   (facultatif) clés API Sendcloud de Romain + id de l'intégration ;
+//                           sans clés, la commande Sendcloud est créée par Claude (connecteur) à la demande du bordereau.
 //   SENDCLOUD_MALO_KEY   / SENDCLOUD_MALO_SECRET   / SENDCLOUD_MALO_INTEGRATION     idem pour le compte Sendcloud de Malo
 //   VIZ2FRIP_MIXTE          qui expédie un panier mélangé : "romain" (par défaut) ou "malo"
 //   VIZ2FRIP_AVIS_URL       (facultatif) adresse du script Google des commandes ; par défaut celle du catalogue air2frip.
@@ -51,9 +53,18 @@ function send(res, code, msg) { res.statusCode = code; res.setHeader("Content-Ty
 module.exports = async (req, res) => {
   if (req.method !== "POST") return send(res, 405, "POST seulement");
   const raw = await rawBody(req);
-  if (!process.env.STRIPE_WEBHOOK_SECRET || !verify(raw, req.headers["stripe-signature"], process.env.STRIPE_WEBHOOK_SECRET))
-    return send(res, 400, "signature invalide");
-  const ev = JSON.parse(raw.toString("utf8"));
+  let ev;
+  if (process.env.STRIPE_WEBHOOK_SECRET) {
+    if (!verify(raw, req.headers["stripe-signature"], process.env.STRIPE_WEBHOOK_SECRET)) return send(res, 400, "signature invalide");
+    ev = JSON.parse(raw.toString("utf8"));
+  } else {
+    // Sans secret de signature : on ne croit pas le contenu reçu, on relit l'événement et la session chez Stripe.
+    let id;
+    try { id = JSON.parse(raw.toString("utf8")).id; } catch (e) { return send(res, 400, "corps illisible"); }
+    if (!/^evt_[A-Za-z0-9]+$/.test(String(id || ""))) return send(res, 400, "événement inconnu");
+    try { ev = await stripe("events/" + id, "GET"); } catch (e) { return send(res, 400, "événement introuvable chez Stripe"); }
+    if (ev.type === "checkout.session.completed") ev.data.object = await stripe("checkout/sessions/" + ev.data.object.id, "GET");
+  }
   if (ev.type !== "checkout.session.completed") return send(res, 200, "ignoré");
   const s = ev.data.object;
   const m = s.metadata || {};
@@ -66,7 +77,7 @@ module.exports = async (req, res) => {
   }
   try { done.push(await toSendcloud(s, m, partMalo, partRomain)); }
   catch (e) { console.error(e); errors.push("Sendcloud : " + (e.message || e)); }
-  try { done.push(await avisVente(s, m, partMalo, partRomain, errors)); }
+  try { done.push(await avisVente(s, m, partMalo, partRomain, errors, done)); }
   catch (e) { console.error(e); errors.push("avis Sheet : " + (e.message || e)); }
   // En cas d'erreur, Stripe renvoie l'événement plus tard : virement et commande Sendcloud ne se créent pas deux fois.
   return send(res, errors.length ? 500 : 200, [...done, ...errors].join(" | ").slice(0, 300));
@@ -95,7 +106,7 @@ function shipping(s) {
 }
 
 const AVIS_URL = "https://script.google.com/macros/s/AKfycbzcJdSDdG1Qf8QK19giQixcxaxDmKjsuGVK7h2XSUEEQU-X0XxMXXuuKZAI0vsKUpB3NA/exec";
-async function avisVente(s, m, partMalo, partRomain, errors) {
+async function avisVente(s, m, partMalo, partRomain, errors, done = []) {
   const eur = c => (Math.round(c) / 100).toFixed(2).replace(".", ",") + " €";
   const ship = (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || {};
   const a = ship.address || {}, c = s.customer_details || {};
@@ -111,7 +122,8 @@ async function avisVente(s, m, partMalo, partRomain, errors) {
     "Total payé : " + eur(s.amount_total || 0),
     "Client : " + (ship.name || c.name || "") + " · " + (c.email || "") + " · " + (c.phone || ""),
     "Adresse : " + [a.line1, a.line2, a.postal_code, a.city, a.country].filter(Boolean).join(", "),
-    errors.length ? "⚠️ À vérifier : " + errors.join(" | ") : "Virement Malo / Sendcloud : OK",
+    "Suivi : " + (done.join(" | ") || "rien d'automatique"),
+    errors.length ? "⚠️ À vérifier : " + errors.join(" | ") : "Aucune erreur",
   ].join("\n");
   const r = await fetch(process.env.VIZ2FRIP_AVIS_URL || AVIS_URL, {
     method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -131,7 +143,8 @@ async function toSendcloud(s, m, partMalo, partRomain) {
   const who = partMalo > 0 && partRomain > 0 ? (process.env.VIZ2FRIP_MIXTE === "malo" ? "malo" : "romain") : (partMalo > 0 ? "malo" : "romain");
   const W = who.toUpperCase();
   const key = process.env[`SENDCLOUD_${W}_KEY`], secret = process.env[`SENDCLOUD_${W}_SECRET`], integ = Number(process.env[`SENDCLOUD_${W}_INTEGRATION`]);
-  if (!key || !secret || !integ) throw new Error(`clés Sendcloud de ${who} manquantes`);
+  // Pas de clés Sendcloud sur Vercel (choix du 29/11) : la commande est créée dans Sendcloud par Claude, à la demande de bordereau.
+  if (!key || !secret || !integ) return `📦 envoi par ${who} (${carrier}) : commande Sendcloud à créer par Claude à la demande du bordereau`;
   const items = await stripe(`checkout/sessions/${s.id}/line_items?limit=50&expand[]=data.price.product`, "GET");
   const ship = (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || {};
   const a = ship.address || {}, c = s.customer_details || {};
