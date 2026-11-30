@@ -9,6 +9,7 @@ Règles (décisions de Romain, 27/11/2026) :
 - Nouvelle pièce : fiche créée + photo de couverture img/RA123.jpg + toutes les photos empilées dans img/packs/RA123.webp.
 - Pièce vendue au catalogue (st « vendu ») ou retirée du catalogue → "available": false sur Viz2frip (jamais supprimée).
 - Une pièce "available": false ne repasse JAMAIS disponible.
+- Une pièce « hv » (hors Vinted) ou « res » (réservée à un proche) reste sur le catalogue seulement : jamais copiée.
 - Prix (px) ou lien de paiement (pay) changés au catalogue → mis à jour sur Viz2frip.
 - Photos complétées au catalogue (plus de photos dans « pa » que sur Viz2frip) → couverture et photos empilées refaites.
 - Pièces de Malo (seller "malo") : JAMAIS modifiées, sauf --vendus (pièce payée en ligne sur Viz2frip) → "available": false.
@@ -144,7 +145,9 @@ def main():
 
     # 3) Nouvelles pièces du catalogue
     have = {p["sku"] for p in P if p.get("seller") == "romain"}
-    nouvelles = [x for x in items if x.get("st") == "dispo" and x.get("r") and ("R" + x["r"][1:]) not in have and visible(x, now)]
+    # Pièces « catalogue seulement » (hv : hors Vinted, res : réservée à un proche) : jamais copiées sur Viz2frip (décision du 30/11).
+    nouvelles = [x for x in items if x.get("st") == "dispo" and x.get("r") and ("R" + x["r"][1:]) not in have and visible(x, now)
+                 and not x.get("hv") and not x.get("res")]
     nouvelles.sort(key=lambda x: int(x["r"][1:]))
     neufs = []
     for x in nouvelles:
