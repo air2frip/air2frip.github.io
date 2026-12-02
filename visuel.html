@@ -18,7 +18,7 @@ canvas{max-width:100vw;max-height:100vh;width:auto;height:auto;display:block}
 </head>
 <body>
 <canvas id="c" aria-label="Visuel air2frip"></canvas>
-<div id="bar"><button id="dl" type="button">Télécharger l'image</button><a href="./">Catalogue</a></div>
+<div id="bar"><button id="dl" type="button">Télécharger l'image</button><a href="https://viz2frip.be/">Catalogue</a></div>
 <div id="msg"></div>
 <script>
 const TH={nuit:{bg:"#14213A",fg:"#F6F1E7",ac:"#E8B04B",mu:"rgba(246,241,231,.72)",card:"#1E2D4A"},
@@ -48,7 +48,7 @@ async function drawWide(x,s,T,W,H,M){
  if(s.b){x.font=`800 30px ${SANS}`;const tw=x.measureText(s.b.toUpperCase()).width+44;x.fillStyle=T.ac;rr(x,M,y,tw,56,28);x.fill();x.fillStyle=T.bg;x.textBaseline="middle";x.fillText(s.b.toUpperCase(),M+22,y+29);x.textBaseline="top";y+=90}
  if(s.t){x.fillStyle=T.fg;x.font=`700 78px ${SERIF}`;for(const l of wrap(x,s.t,LW-M-20,4)){x.fillText(l,M,y);y+=84}y+=14}
  if(s.st){x.fillStyle=T.mu;x.font=`500 34px ${SANS}`;for(const l of wrap(x,s.st,LW-M-20,3)){x.fillText(l,M,y);y+=46}}
- x.fillStyle=T.ac;x.fillRect(M,H-M-70,120,6);x.fillStyle=T.fg;x.font=`700 34px ${SANS}`;for(const [i,l] of wrap(x,s.cta||"Tout le catalogue : air2frip.github.io",LW-M-20,2).entries())x.fillText(l,M,H-M-48+i*42);
+ x.fillStyle=T.ac;x.fillRect(M,H-M-70,120,6);x.fillStyle=T.fg;x.font=`700 34px ${SANS}`;for(const [i,l] of wrap(x,s.cta||"Toutes nos pièces : viz2frip.be",LW-M-20,2).entries())x.fillText(l,M,H-M-48+i*42);
  const gx=LW,gy=M,gw=W-LW-M,gh=H-2*M,gap=22,n=items.length;
  const cells=n<=1?[[gx,gy,gw,gh]]:n===2?[[gx,gy,(gw-gap)/2,gh],[gx+(gw+gap)/2,gy,(gw-gap)/2,gh]]:n===3?[[gx,gy,(gw-2*gap)/3,gh],[gx+(gw+gap)/3,gy,(gw-2*gap)/3,gh],[gx+2*(gw+gap)/3,gy,(gw-2*gap)/3,gh]]:[[gx,gy,(gw-gap)/2,(gh-gap)/2],[gx+(gw+gap)/2,gy,(gw-gap)/2,(gh-gap)/2],[gx,gy+(gh+gap)/2,(gw-gap)/2,(gh-gap)/2],[gx+(gw+gap)/2,gy+(gh+gap)/2,(gw-gap)/2,(gh-gap)/2]];
  const ims=await Promise.all(items.map(p=>img(p.p&&p.p[0])));
@@ -104,7 +104,7 @@ async function draw(){
   x.fillStyle=T.mu;x.font=`600 40px ${SANS}`;x.textAlign="center";x.textBaseline="middle";const L=wrap(x,s.st2||"Vêtements de marque · seconde main",W-4*M,3);L.forEach((l,i)=>x.fillText(l,W/2,y+areaH/2+(i-(L.length-1)/2)*52));x.textAlign="left";x.textBaseline="top"}
  // pied
  const fy=H-footH;x.fillStyle=T.ac;x.fillRect(M,fy,120,6);
- x.fillStyle=T.fg;x.font=`700 38px ${SANS}`;x.textBaseline="top";x.fillText(s.cta||"Tout le catalogue : air2frip.github.io",M,fy+26);
+ x.fillStyle=T.fg;x.font=`700 38px ${SANS}`;x.textBaseline="top";x.fillText(s.cta||"Toutes nos pièces : viz2frip.be",M,fy+26);
  if(n&&items.some(p=>p.st==="vendu")){const m=document.getElementById("msg");m.textContent="Attention : une pièce de ce visuel est déjà vendue.";m.style.display="block"}
  document.title="Visuel air2frip · "+(s.t||"");window.__visuelPret=true;
 }

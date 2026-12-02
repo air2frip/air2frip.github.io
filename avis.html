@@ -119,7 +119,7 @@ h1,h2{text-wrap:balance}p{text-wrap:pretty}
       <div class="err" id="err" role="alert"></div>
     </section>
   </form>
-  <p class="foot">Ton avis est envoyé directement à Romain (air2frip). Il n'est jamais revendu ni partagé.<br><a href="./">← Retour au catalogue</a></p>
+  <p class="foot">Ton avis est envoyé directement à Romain (air2frip). Il n'est jamais revendu ni partagé.<br><a href="https://viz2frip.be/">← Retour au site</a></p>
 </main>
 
 <canvas class="conf" id="conf" hidden></canvas>
@@ -178,7 +178,7 @@ $("#f").addEventListener("submit",async e=>{
 function done(nom){
   $("#app").innerHTML=`<section class="card done"><div class="big">🙌</div><h2>Merci ${esc(nom)} !</h2>
     <p>Ton avis est bien arrivé. Il aide vraiment air2frip à grandir. À très vite pour une nouvelle pièce !</p>
-    <a class="btn2 cat" href="./">Voir les nouveautés du catalogue</a>
+    <a class="btn2 cat" href="https://viz2frip.be/">Voir les nouveautés sur viz2frip.be</a>
     <a class="btn2 wa" href="https://wa.me/32493307503?text=${encodeURIComponent("Salut Romain ! Je viens de laisser mon avis sur air2frip 🙂")}">Écrire à Romain</a></section>`;
   window.scrollTo({top:0,behavior:"smooth"});
   if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
