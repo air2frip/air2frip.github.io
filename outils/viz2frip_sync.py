@@ -16,6 +16,8 @@ Règles (décisions de Romain, 27/11/2026) :
 - Date de vente (06/12/2026, demande de Romain) : une pièce vendue reçoit "sold": "AAAA-MM-JJ" (date « sold » de data.json, ou le jour
   de la vente sur le site). Le site l'affiche 7 jours dans « Partis cette semaine », puis plus du tout. Une pièce seulement retirée
   (annulée, supprimée par Vinted) n'a pas de date : elle n'y apparaît jamais.
+- Date d'arrivée (06/12/2026) : "added" = date « added » de data.json (badge « Nouveau » et bande « Dernier arrivage » 7 jours sur le site).
+- Vidéo (06/12/2026) : champ « vid » de data.json (lien TikTok / Instagram où l'on voit la pièce) → "video" (étiquette « En vidéo » et bouton sur la fiche).
 - Garde-fous : data.json illisible ou trop court, ou plus de 15 pièces à retirer d'un coup → ARRÊT, rien n'est écrit (sauf --force).
 Sortie : un résumé JSON sur la dernière ligne ({"ajoutees": [...], "vendues": [...], ...}).
 """
@@ -82,7 +84,7 @@ def fiche(x, rid, heights):
             "vinted": f"https://www.vinted.be/items/{x['id']}" if x.get("id") else "",
             "desc": x.get("desc") or x.get("d") or "", "available": True,
             "pack": f"img/packs/{rid}.webp", "packX": 0, "packW": 600, "packH": heights,
-            "stripe": x.get("pay") or ""}
+            "stripe": x.get("pay") or "", "added": x.get("added") or "", **({"video": x["vid"]} if x.get("vid") else {})}
 
 
 def main():
@@ -103,7 +105,7 @@ def main():
     A = {x["r"]: x for x in items if x.get("r")}
     header, P = load_products(os.path.join(viz, "products.js"))
     byid = {p["id"]: p for p in P}
-    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "vendues_site": [], "dates": [], "anomalies": [], "arret": None}
+    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "vendues_site": [], "dates": [], "arrivees": [], "videos": [], "anomalies": [], "arret": None}
 
     # 1) Ventes payées sur Viz2frip (pièces de Romain ou de Malo)
     for v in vendus:
@@ -133,6 +135,12 @@ def main():
             rep["prix"].append(f"{p['id']} {p['price']} → {float(x['px'])}"); p["price"] = float(x["px"])
         if (x.get("pay") or "") and x.get("pay") != p.get("stripe"):
             rep["liens"].append(p["id"]); p["stripe"] = x["pay"]
+        if x.get("added") and x["added"] != p.get("added"):
+            rep["arrivees"].append(f"{p['id']} {x['added']}"); p["added"] = x["added"]
+        if (x.get("vid") or "") != (p.get("video") or ""):
+            rep["videos"].append(p["id"])
+            if x.get("vid"): p["video"] = x["vid"]
+            else: p.pop("video", None)
         # Photos complétées au catalogue après coup (champ « pa » plus long) → pack refait
         nb = len([q for q in (x.get("pa") or []) if os.path.exists(os.path.join(a2f, q))])
         if nb > len(p.get("packH") or []):
@@ -171,7 +179,7 @@ def main():
     # Les plus récentes en tête du site (la plus grande référence d'abord)
     P = list(reversed(neufs)) + P
 
-    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "vendues_site", "dates"))
+    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "vendues_site", "dates", "arrivees", "videos"))
     if changed and not dry:
         dump_products(os.path.join(viz, "products.js"), header, P)
     rep["ecrit"] = bool(changed and not dry)

@@ -119,6 +119,7 @@ async function avisVente(s, m, partMalo, partRomain, errors, done = []) {
     "Pièces : " + (m.skus || "") + " (id " + (m.ids || "") + ")",
     "Part Romain : " + eur(partRomain) + " · Part Malo : " + eur(partMalo),
     "Livraison : " + livraison,
+    ...(m.remise ? ["Remise : " + m.remise + " (déjà déduite des parts)"] : []),
     "Total payé : " + eur(s.amount_total || 0),
     "Client : " + (ship.name || c.name || "") + " · " + (c.email || "") + " · " + (c.phone || ""),
     "Adresse : " + [a.line1, a.line2, a.postal_code, a.city, a.country].filter(Boolean).join(", "),

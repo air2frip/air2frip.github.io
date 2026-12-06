@@ -7,6 +7,9 @@
 const SITE = process.env.VIZ2FRIP_SITE || "https://viz2frip.be";
 const PRODUCTS = SITE + "/products.js";
 const AIR2FRIP_DATA = "https://raw.githubusercontent.com/air2frip/air2frip.github.io/main/data.json";
+// Remise dès 3 pièces (accord de Romain et Malo, 06/12/2026) : −10 % sur chaque pièce, arrondi au centime,
+// exactement comme le panier du site (app.js, CONFIG.lot). Les parts de Malo et de Romain sont calculées après remise.
+const LOT = { min: 3, pct: 10 };
 // Livraison payée par l'acheteur (Belgique). Prix = tarif Sendcloud d'un colis de 2 kg max, arrondi (27/11/2026).
 const rate = (name, cents, carrier, min, max) => ({ shipping_rate_data: {
   display_name: name, type: "fixed_amount", fixed_amount: { amount: cents, currency: "eur" },
@@ -72,7 +75,10 @@ module.exports = async (req, res) => {
       items.push(p);
     }
     if (gone.length) return go(res, SITE + "/?indispo=" + gone.join(","));
-    const cents = items.map(p => Math.round(p.price * 100));
+    const base = items.map(p => Math.round(p.price * 100));
+    const lot = items.length >= LOT.min;
+    const cents = lot ? base.map(c => Math.round(c * (100 - LOT.pct) / 100)) : base;
+    const eur = c => (c / 100).toFixed(2).replace(".", ",") + " €";
     const part = { malo: 0, romain: 0 };
     items.forEach((p, i) => { part[p.seller] += cents[i]; });
     // Pièces de Malo : paiement en ligne seulement si son compte Stripe peut recevoir les virements.
@@ -85,11 +91,12 @@ module.exports = async (req, res) => {
     const list = items.map(p => p.id).join(","), skus = items.map(p => p.sku).join(",");
     const group = "viz2frip-" + Date.now().toString(36);
     const meta = { source: "viz2frip", ids: list.slice(0, 480), skus: skus.slice(0, 480), part_malo: part.malo, part_romain: part.romain, transfer_group: group };
+    if (lot) meta.remise = `-${LOT.pct} % (${items.length} pièces) : ${eur(base.reduce((a, c) => a + c, 0) - cents.reduce((a, c) => a + c, 0))}`;
     const s = await stripe("checkout/sessions", "POST", {
       mode: "payment", locale: "fr",
       line_items: items.map((p, i) => ({ quantity: 1, price_data: { currency: "eur", unit_amount: cents[i], product_data: {
         name: `${p.brand} – ${p.category} · ${p.size}`.slice(0, 120),
-        description: `Seconde main, ${(p.condition || "").toLowerCase()} · réf. ${p.sku}`,
+        description: `Seconde main, ${(p.condition || "").toLowerCase()} · réf. ${p.sku}` + (lot ? ` · ${eur(base[i])} − ${LOT.pct} % (3 pièces et plus)` : ""),
         images: p.cover ? [SITE + "/" + p.cover] : undefined, metadata: { id: String(p.id), sku: p.sku, seller: p.seller } } } })),
       shipping_address_collection: { allowed_countries: ["BE"] },
       shipping_options: SHIPPING,
