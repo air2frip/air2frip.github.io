@@ -13,6 +13,9 @@ Règles (décisions de Romain, 27/11/2026) :
 - Prix (px) ou lien de paiement (pay) changés au catalogue → mis à jour sur Viz2frip.
 - Photos complétées au catalogue (plus de photos dans « pa » que sur Viz2frip) → couverture et photos empilées refaites.
 - Pièces de Malo (seller "malo") : JAMAIS modifiées, sauf --vendus (pièce payée en ligne sur Viz2frip) → "available": false.
+- Date de vente (06/12/2026, demande de Romain) : une pièce vendue reçoit "sold": "AAAA-MM-JJ" (date « sold » de data.json, ou le jour
+  de la vente sur le site). Le site l'affiche 7 jours dans « Partis cette semaine », puis plus du tout. Une pièce seulement retirée
+  (annulée, supprimée par Vinted) n'a pas de date : elle n'y apparaît jamais.
 - Garde-fous : data.json illisible ou trop court, ou plus de 15 pièces à retirer d'un coup → ARRÊT, rien n'est écrit (sauf --force).
 Sortie : un résumé JSON sur la dernière ligne ({"ajoutees": [...], "vendues": [...], ...}).
 """
@@ -100,7 +103,7 @@ def main():
     A = {x["r"]: x for x in items if x.get("r")}
     header, P = load_products(os.path.join(viz, "products.js"))
     byid = {p["id"]: p for p in P}
-    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "vendues_site": [], "anomalies": [], "arret": None}
+    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "vendues_site": [], "dates": [], "anomalies": [], "arret": None}
 
     # 1) Ventes payées sur Viz2frip (pièces de Romain ou de Malo)
     for v in vendus:
@@ -109,6 +112,7 @@ def main():
             rep["anomalies"].append(f"vente site : pièce {v} introuvable"); continue
         if p.get("available", True):
             p["available"] = False; rep["vendues_site"].append(f"{p['id']} ({p['sku']}, {p['seller']})")
+            p.setdefault("sold", now.strftime("%Y-%m-%d"))
 
     # 2) Pièces de Romain déjà sur Viz2frip : vendues / prix / lien
     retraits = []
@@ -117,6 +121,9 @@ def main():
             continue
         x = A.get("A" + p["sku"][1:])
         if not p.get("available", True):
+            # Date de vente reprise du catalogue si elle manque (pièce vendue, pas seulement retirée)
+            if x and x.get("st") == "vendu" and x.get("sold") and not p.get("sold"):
+                p["sold"] = x["sold"]; rep["dates"].append(f"{p['id']} {x['sold']}")
             if x and x.get("st") == "dispo":
                 rep["anomalies"].append(f"{p['id']} indisponible sur Viz2frip mais dispo au catalogue (laissée indisponible)")
             continue
@@ -141,6 +148,8 @@ def main():
     for p in retraits:
         p["available"] = False
         x = A.get("A" + p["sku"][1:])
+        if x and x.get("st") == "vendu":
+            p["sold"] = x.get("sold") or now.strftime("%Y-%m-%d")
         rep["vendues"].append(f"{p['id']} ({'vendue ' + (x.get('sv') or '') if x else 'retirée du catalogue'})".replace(" )", ")"))
 
     # 3) Nouvelles pièces du catalogue
@@ -162,7 +171,7 @@ def main():
     # Les plus récentes en tête du site (la plus grande référence d'abord)
     P = list(reversed(neufs)) + P
 
-    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "vendues_site"))
+    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "vendues_site", "dates"))
     if changed and not dry:
         dump_products(os.path.join(viz, "products.js"), header, P)
     rep["ecrit"] = bool(changed and not dry)
