@@ -18,6 +18,10 @@ Règles (décisions de Romain, 27/11/2026) :
   (annulée, supprimée par Vinted) n'a pas de date : elle n'y apparaît jamais.
 - Date d'arrivée (06/12/2026) : "added" = date « added » de data.json (badge « Nouveau » et bande « Dernier arrivage » 7 jours sur le site).
 - Vidéo (06/12/2026) : champ « vid » de data.json (lien TikTok / Instagram où l'on voit la pièce) → "video" (étiquette « En vidéo » et bouton sur la fiche).
+- Photo mise en scène (08/12/2026, demande de Romain) : champ « ms » de data.json (ex. « img/A84s.jpg », pièce détourée sur le décor
+  lin + pothos) → couverture de la pièce sur Viz2frip, copiée telle quelle en img/RA84s.jpg (nouveau nom : les téléphones ne gardent
+  pas l'ancienne couverture en cache). Les vraies photos (« pa ») restent toutes dans la galerie de la fiche, après la mise en scène.
+  Champ « ms » retiré au catalogue → la couverture redevient img/RA84.jpg (1re vraie photo).
 - Garde-fous : data.json illisible ou trop court, ou plus de 15 pièces à retirer d'un coup → ARRÊT, rien n'est écrit (sauf --force).
 Sortie : un résumé JSON sur la dernière ligne ({"ajoutees": [...], "vendues": [...], ...}).
 """
@@ -75,6 +79,24 @@ def make_images(a2f, viz, x, rid, cover=True):
     return heights
 
 
+def cover_ms(a2f, viz, x, rid):
+    """Couverture attendue sur Viz2frip : la photo mise en scène (champ « ms ») si elle existe, sinon img/<rid>.jpg.
+    Crée le fichier de couverture mise en scène s'il manque. Renvoie le chemin de la couverture."""
+    ms = x.get("ms")
+    if ms and os.path.exists(os.path.join(a2f, ms)):
+        name = "R" + os.path.basename(ms)
+        if not name.lower().endswith(".jpg"):
+            name = os.path.splitext(name)[0] + ".jpg"
+        dst = os.path.join(viz, "img", name)
+        if not os.path.exists(dst):
+            if ms.lower().endswith(".jpg"):
+                shutil.copyfile(os.path.join(a2f, ms), dst)
+            else:
+                Image.open(os.path.join(a2f, ms)).convert("RGB").save(dst, "JPEG", quality=86, optimize=True)
+        return f"img/{name}"
+    return f"img/{rid}.jpg"
+
+
 def fiche(x, rid, heights):
     title = x["n"] + (" · " + x["c"] if x.get("c") else "")
     return {"id": rid, "sku": "R" + x["r"][1:], "seller": "romain", "title": title, "brand": x.get("b", ""),
@@ -105,7 +127,7 @@ def main():
     A = {x["r"]: x for x in items if x.get("r")}
     header, P = load_products(os.path.join(viz, "products.js"))
     byid = {p["id"]: p for p in P}
-    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "vendues_site": [], "dates": [], "arrivees": [], "videos": [], "anomalies": [], "arret": None}
+    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "couvertures": [], "vendues_site": [], "dates": [], "arrivees": [], "videos": [], "anomalies": [], "arret": None}
 
     # 1) Ventes payées sur Viz2frip (pièces de Romain ou de Malo)
     for v in vendus:
@@ -150,6 +172,20 @@ def main():
                 rep["photos"].append(f"{p['id']} {nb} photos")
             except Exception as e:
                 rep["anomalies"].append(str(e))
+        # Couverture : photo mise en scène (champ « ms ») ou, sans elle, la 1re vraie photo
+        want = f"img/{p['id']}.jpg"
+        if x.get("ms"):
+            if os.path.exists(os.path.join(a2f, x["ms"])):
+                want = f"img/R{os.path.splitext(os.path.basename(x['ms']))[0]}.jpg"
+            else:
+                rep["anomalies"].append(f"{x['r']} : photo mise en scène {x['ms']} introuvable (couverture inchangée)")
+                want = p.get("cover")
+        # (sans « ms », on ne revient à la 1re photo que si la couverture actuelle est une ancienne mise en scène img/RA…s….jpg)
+        if want and want != p.get("cover") and (x.get("ms") or ((p.get("cover") or "").startswith(f"img/{p['id']}s")
+                                                                 and os.path.exists(os.path.join(viz, want)))):
+            if not dry and x.get("ms"):
+                want = cover_ms(a2f, viz, x, p["id"])
+            rep["couvertures"].append(f"{p['id']} {p.get('cover')} → {want}"); p["cover"] = want
     if len(retraits) > MAX_RETRAITS and not force:
         rep["arret"] = f"{len(retraits)} pièces à retirer d'un coup (> {MAX_RETRAITS}) : vérifie data.json ; rien n'est modifié"
         print(json.dumps(rep, ensure_ascii=False)); sys.exit(2)
@@ -175,11 +211,14 @@ def main():
             heights = [0] if dry else make_images(a2f, viz, x, rid)
         except Exception as e:
             rep["anomalies"].append(str(e)); continue
-        neufs.append(fiche(x, rid, heights)); rep["ajoutees"].append(f"{rid} {x['n']} · {x.get('px')} €")
+        f = fiche(x, rid, heights)
+        if x.get("ms") and not dry:
+            f["cover"] = cover_ms(a2f, viz, x, rid)
+        neufs.append(f); rep["ajoutees"].append(f"{rid} {x['n']} · {x.get('px')} €")
     # Les plus récentes en tête du site (la plus grande référence d'abord)
     P = list(reversed(neufs)) + P
 
-    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "vendues_site", "dates", "arrivees", "videos"))
+    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "couvertures", "vendues_site", "dates", "arrivees", "videos"))
     if changed and not dry:
         dump_products(os.path.join(viz, "products.js"), header, P)
     rep["ecrit"] = bool(changed and not dry)
