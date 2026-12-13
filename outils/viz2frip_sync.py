@@ -29,7 +29,7 @@ import json, os, sys, shutil, datetime, zoneinfo
 from PIL import Image
 
 CAT = {"Doudounes": "Doudoune", "Pulls": "Pull", "Sweats": "Sweat", "Gilets & cardigans": "Gilet", "Vestes": "Veste",
-       "Chemises": "Chemise", "Casquettes": "Casquette", "Autres": "Autre"}
+       "Chemises": "Chemise", "Casquettes": "Casquette", "Jeans": "Jean", "Autres": "Autre"}
 HEADER = '/* Articles de Malo (Vinted malo0005, seller "malo") et de Romain (air2frip, seller "romain"). « cover » : photo de couverture retouchée (vide = 1re photo). */'
 MAX_RETRAITS = 15
 
@@ -127,7 +127,7 @@ def main():
     A = {x["r"]: x for x in items if x.get("r")}
     header, P = load_products(os.path.join(viz, "products.js"))
     byid = {p["id"]: p for p in P}
-    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "couvertures": [], "vendues_site": [], "dates": [], "arrivees": [], "videos": [], "anomalies": [], "arret": None}
+    rep = {"ajoutees": [], "vendues": [], "prix": [], "liens": [], "photos": [], "couvertures": [], "vendues_site": [], "dates": [], "arrivees": [], "videos": [], "liens_vinted": [], "anomalies": [], "arret": None}
 
     # 1) Ventes payées sur Viz2frip (pièces de Romain ou de Malo)
     for v in vendus:
@@ -157,6 +157,10 @@ def main():
             rep["prix"].append(f"{p['id']} {p['price']} → {float(x['px'])}"); p["price"] = float(x["px"])
         if (x.get("pay") or "") and x.get("pay") != p.get("stripe"):
             rep["liens"].append(p["id"]); p["stripe"] = x["pay"]
+        # Annonce republiée sur Vinted (nouvel id) → lien Vinted mis à jour (ajout du 13/12/2026)
+        want_v = f"https://www.vinted.be/items/{x['id']}" if x.get("id") else ""
+        if want_v and want_v != (p.get("vinted") or ""):
+            rep.setdefault("liens_vinted", []).append(p["id"]); p["vinted"] = want_v
         if x.get("added") and x["added"] != p.get("added"):
             rep["arrivees"].append(f"{p['id']} {x['added']}"); p["added"] = x["added"]
         if (x.get("vid") or "") != (p.get("video") or ""):
@@ -194,7 +198,7 @@ def main():
         x = A.get("A" + p["sku"][1:])
         if x and x.get("st") == "vendu":
             p["sold"] = x.get("sold") or now.strftime("%Y-%m-%d")
-        rep["vendues"].append(f"{p['id']} ({'vendue ' + (x.get('sv') or '') if x else 'retirée du catalogue'})".replace(" )", ")"))
+        rep["vendues"].append(f"{p['id']} ({'vendue ' + (x.get('sv') or '') if x and x.get('st') == 'vendu' else 'retirée du catalogue'})".replace(" )", ")"))
 
     # 3) Nouvelles pièces du catalogue
     have = {p["sku"] for p in P if p.get("seller") == "romain"}
@@ -218,7 +222,7 @@ def main():
     # Les plus récentes en tête du site (la plus grande référence d'abord)
     P = list(reversed(neufs)) + P
 
-    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "couvertures", "vendues_site", "dates", "arrivees", "videos"))
+    changed = any(rep[k] for k in ("ajoutees", "vendues", "prix", "liens", "photos", "couvertures", "vendues_site", "dates", "arrivees", "videos", "liens_vinted"))
     if changed and not dry:
         dump_products(os.path.join(viz, "products.js"), header, P)
     rep["ecrit"] = bool(changed and not dry)
